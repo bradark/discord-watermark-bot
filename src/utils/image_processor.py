@@ -34,6 +34,14 @@ class ImageProcessor:
             process = psutil.Process(os.getpid())
             memory_mb = process.memory_info().rss / 1024 / 1024
             self.logger.info(f"Memory usage at {stage}: {memory_mb:.1f}MB")
+            
+            # AWS-specific memory monitoring
+            aws_deployment = os.getenv('AWS_DEPLOYMENT', 'false').lower() == 'true'
+            if aws_deployment and memory_mb > 800:  # 80% of 1GB limit
+                self.logger.warning(f"High memory usage on AWS: {memory_mb:.1f}MB")
+                # Force garbage collection
+                gc.collect()
+                
         except Exception:
             # Don't crash if psutil fails
             pass
@@ -89,7 +97,15 @@ class ImageProcessor:
             self.logger.info(f'Processing image: {input_size_mb:.2f}MB input')
             self._log_memory_usage("start processing")
             
-            # Hard limit to prevent crashes
+            # AWS-specific hard limits to prevent crashes
+            aws_deployment = os.getenv('AWS_DEPLOYMENT', 'false').lower() == 'true'
+            max_processing_mb = float(os.getenv('MAX_PROCESSING_SIZE_MB', '50'))
+            
+            if aws_deployment and input_size_mb > max_processing_mb:
+                self.logger.error(f'Image too large for AWS processing: {input_size_mb:.2f}MB > {max_processing_mb}MB')
+                return self._create_error_image(f"Image too large for AWS: {input_size_mb:.1f}MB")
+            
+            # Standard hard limit to prevent crashes
             if input_size_mb > 80:  # 80MB hard limit
                 self.logger.error(f'Image too large: {input_size_mb:.2f}MB (limit: 80MB)')
                 return self._create_error_image(f"Image too large: {input_size_mb:.1f}MB")

@@ -20,6 +20,8 @@ services:
       
       # File Size Configuration
       - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-3.0}
+      - MAX_PROCESSING_SIZE_MB=${MAX_PROCESSING_SIZE_MB:-50}
+      - AWS_DEPLOYMENT=${AWS_DEPLOYMENT:-false}
       
       # Logging
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
@@ -30,15 +32,15 @@ services:
       - ./config:/app/config:ro
     networks:
       - bot-network
-    # Resource limits
+    # Resource limits - AWS optimized
     deploy:
       resources:
         limits:
-          cpus: '0.5'
-          memory: 512M
+          cpus: '1.0'
+          memory: 1G
         reservations:
-          cpus: '0.1'
-          memory: 128M
+          cpus: '0.2'
+          memory: 256M
 
 networks:
   bot-network:

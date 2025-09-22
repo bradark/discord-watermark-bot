@@ -144,6 +144,10 @@ class WatermarkBot(commands.Bot):
                 try:
                     self.logger.info(f'Starting watermark processing for: {filename}')
                     
+                    # AWS-specific timeout adjustments
+                    aws_deployment = os.getenv('AWS_DEPLOYMENT', 'false').lower() == 'true'
+                    timeout_seconds = 120 if aws_deployment else 180  # Shorter timeout on AWS
+                    
                     # Process with timeout to prevent hanging/crashes
                     watermarked_image = await asyncio.wait_for(
                         asyncio.to_thread(
@@ -154,7 +158,7 @@ class WatermarkBot(commands.Bot):
                             max_watermark_size_ratio=self.max_watermark_size_ratio,
                             max_file_size_mb=self.max_file_size_mb
                         ),
-                        timeout=180  # 3 minute timeout for very large images
+                        timeout=timeout_seconds  # AWS: 2 minutes, Local: 3 minutes
                     )
                     
                     # Log the compressed file size
@@ -162,7 +166,8 @@ class WatermarkBot(commands.Bot):
                     self.logger.info(f'Successfully processed {filename}: {compressed_size_mb:.2f}MB')
                     
                 except asyncio.TimeoutError:
-                    self.logger.error(f'Processing timeout for {filename} (>3 minutes) - skipping')
+                    timeout_min = 2 if aws_deployment else 3
+                    self.logger.error(f'Processing timeout for {filename} (>{timeout_min} minutes) - skipping')
                     failed_images.append(f"{filename} (timeout)")
                     continue
                     
