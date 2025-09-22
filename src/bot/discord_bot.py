@@ -133,18 +133,31 @@ class WatermarkBot(commands.Bot):
                     failed_images.append(filename)
                     continue
                 
-                # Add watermark with compression
-                watermarked_image = self.image_processor.add_watermark(
-                    image_bytes, 
-                    opacity=self.watermark_opacity,
-                    spacing=self.watermark_spacing,
-                    max_watermark_size_ratio=self.max_watermark_size_ratio,
-                    max_file_size_mb=self.max_file_size_mb
-                )
+                # Check file size before processing
+                file_size_mb = len(image_bytes) / (1024 * 1024)
+                if file_size_mb > 50:  # 50MB limit to prevent crashes
+                    self.logger.error(f'Image too large: {file_size_mb:.2f}MB (limit: 50MB)')
+                    failed_images.append(f"{filename} (too large: {file_size_mb:.1f}MB)")
+                    continue
                 
-                # Log the compressed file size
-                file_size_mb = watermarked_image.tell() / (1024 * 1024)
-                self.logger.info(f'Compressed image size: {file_size_mb:.2f}MB')
+                # Add watermark with compression (with error handling)
+                try:
+                    watermarked_image = self.image_processor.add_watermark(
+                        image_bytes, 
+                        opacity=self.watermark_opacity,
+                        spacing=self.watermark_spacing,
+                        max_watermark_size_ratio=self.max_watermark_size_ratio,
+                        max_file_size_mb=self.max_file_size_mb
+                    )
+                    
+                    # Log the compressed file size
+                    compressed_size_mb = watermarked_image.tell() / (1024 * 1024)
+                    self.logger.info(f'Compressed image size: {compressed_size_mb:.2f}MB')
+                    
+                except Exception as e:
+                    self.logger.error(f'Failed to process image {filename}: {str(e)}')
+                    failed_images.append(f"{filename} (processing failed)")
+                    continue
                 
                 # Create a new filename for the watermarked image
                 name, ext = os.path.splitext(filename)
