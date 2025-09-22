@@ -1,0 +1,42 @@
+# Docker Compose file for Watermark Bot
+version: '3.8'
+
+services:
+  watermark-bot:
+    build: .
+    container_name: watermark-bot
+    restart: unless-stopped
+    environment:
+      # Discord Bot Configuration
+      - DISCORD_TOKEN=${DISCORD_TOKEN}
+      - DISCORD_CHANNEL_ID=${DISCORD_CHANNEL_ID}
+      
+      # Watermark Configuration
+      - WATERMARK_IMAGE_PATH=assets/watermark.png
+      - WATERMARK_TEXT=${WATERMARK_TEXT:-WATERMARK BOT}
+      - WATERMARK_OPACITY=${WATERMARK_OPACITY:-128}
+      - WATERMARK_SPACING=${WATERMARK_SPACING:-0}
+      - WATERMARK_MAX_SIZE_RATIO=${WATERMARK_MAX_SIZE_RATIO:-0.4}
+      
+      # Logging
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      # Mount assets directory for watermark image
+      - ./assets:/app/assets:ro
+      # Optional: Mount config directory for .env file
+      - ./config:/app/config:ro
+    networks:
+      - bot-network
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+
+networks:
+  bot-network:
+    driver: bridge
