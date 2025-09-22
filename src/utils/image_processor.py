@@ -5,6 +5,7 @@ Image processing utilities for watermarking
 import io
 import os
 import gc
+import psutil
 import logging
 from PIL import Image, ImageDraw, ImageFont
 from typing import Tuple, Optional, Union
@@ -24,8 +25,18 @@ class ImageProcessor:
             try:
                 self._watermark_image = Image.open(watermark_image_path).convert('RGBA')
             except Exception as e:
-                print(f"Warning: Could not load watermark image {watermark_image_path}: {e}")
+                self.logger.error(f"Warning: Could not load watermark image {watermark_image_path}: {e}")
                 self._watermark_image = None
+    
+    def _log_memory_usage(self, stage: str):
+        """Log current memory usage for debugging large images"""
+        try:
+            process = psutil.Process(os.getpid())
+            memory_mb = process.memory_info().rss / 1024 / 1024
+            self.logger.info(f"Memory usage at {stage}: {memory_mb:.1f}MB")
+        except Exception:
+            # Don't crash if psutil fails
+            pass
     
     def _resize_watermark_for_image(self, watermark: Image.Image, target_image: Image.Image, max_size_ratio: float = 0.15) -> Image.Image:
         """
@@ -76,16 +87,35 @@ class ImageProcessor:
             # Check initial file size
             input_size_mb = len(image_bytes) / (1024 * 1024)
             self.logger.info(f'Processing image: {input_size_mb:.2f}MB input')
+            self._log_memory_usage("start processing")
             
-            # If input is extremely large (>20MB), pre-process it
-            if input_size_mb > 20:
+            # Hard limit to prevent crashes
+            if input_size_mb > 80:  # 80MB hard limit
+                self.logger.error(f'Image too large: {input_size_mb:.2f}MB (limit: 80MB)')
+                return self._create_error_image(f"Image too large: {input_size_mb:.1f}MB")
+            
+            # If input is extremely large (>15MB), pre-process it aggressively
+            if input_size_mb > 15:
                 self.logger.warning(f'Large input image ({input_size_mb:.2f}MB), pre-processing...')
-                image_bytes = self._preprocess_large_image(image_bytes)
-                new_size_mb = len(image_bytes) / (1024 * 1024)
-                self.logger.info(f'Pre-processed to {new_size_mb:.2f}MB')
+                try:
+                    image_bytes = self._preprocess_large_image(image_bytes)
+                    new_size_mb = len(image_bytes) / (1024 * 1024)
+                    self.logger.info(f'Pre-processed to {new_size_mb:.2f}MB')
+                    self._log_memory_usage("after pre-processing")
+                except Exception as e:
+                    self.logger.error(f'Pre-processing failed: {str(e)}')
+                    return self._create_error_image(f"Pre-processing failed: {str(e)}")
             
-            # Open the image
-            image = Image.open(io.BytesIO(image_bytes))
+            # Step 1: Safely open the image
+            self.logger.info("Opening image with PIL...")
+            try:
+                image = Image.open(io.BytesIO(image_bytes))
+                # Force load the image data
+                image.load()
+                self._log_memory_usage("after image open")
+            except Exception as e:
+                self.logger.error(f'Failed to open image: {str(e)}')
+                return self._create_error_image(f"Could not open image: {str(e)}")
             
             # Log image dimensions
             self.logger.info(f'Image dimensions: {image.size[0]}x{image.size[1]}, mode: {image.mode}')
@@ -93,43 +123,78 @@ class ImageProcessor:
             # Force garbage collection after opening large image
             if input_size_mb > 10:
                 gc.collect()
+                self._log_memory_usage("after GC")
             
-            # Convert to RGBA if not already
-            if image.mode != 'RGBA':
-                image = image.convert('RGBA')
-                if input_size_mb > 10:
-                    gc.collect()  # Clean up after conversion
+            # Step 2: Convert to RGBA if not already
+            try:
+                if image.mode != 'RGBA':
+                    self.logger.info(f'Converting from {image.mode} to RGBA')
+                    image = image.convert('RGBA')
+                    if input_size_mb > 10:
+                        gc.collect()
+                        self._log_memory_usage("after RGBA conversion")
+            except Exception as e:
+                self.logger.error(f'Failed to convert to RGBA: {str(e)}')
+                return self._create_error_image(f"Color conversion failed: {str(e)}")
             
-            if self._watermark_image:
-                # Use image-based watermark
-                watermarked = self._add_image_watermark(image, opacity, spacing, max_watermark_size_ratio)
-            else:
-                # Fall back to text-based watermark
-                watermarked = self._add_text_watermark(image, opacity)
-            
-            # Convert back to RGB if needed (for JPEG output)
-            if watermarked.mode == 'RGBA':
-                rgb_image = Image.new('RGB', watermarked.size, (255, 255, 255))
-                rgb_image.paste(watermarked, mask=watermarked.split()[-1])
-                watermarked = rgb_image
-                # Clean up RGBA image from memory
-                del rgb_image
+            # Step 3: Apply watermark
+            try:
+                self.logger.info("Applying watermark...")
+                self._log_memory_usage("before watermark")
+                
+                if self._watermark_image:
+                    # Use image-based watermark
+                    watermarked = self._add_image_watermark(image, opacity, spacing, max_watermark_size_ratio)
+                else:
+                    # Fall back to text-based watermark
+                    watermarked = self._add_text_watermark(image, opacity)
+                
+                self._log_memory_usage("after watermark")
+                
+                # Clean up original image
+                del image
                 gc.collect()
+                
+            except Exception as e:
+                self.logger.error(f'Watermarking failed: {str(e)}')
+                return self._create_error_image(f"Watermarking failed: {str(e)}")
             
-            # Compress the image to meet Discord's file size limits
-            result = self._compress_image(watermarked, max_file_size_mb)
+            # Step 4: Convert back to RGB if needed (for JPEG output)
+            try:
+                if watermarked.mode == 'RGBA':
+                    self.logger.info("Converting to RGB for compression")
+                    rgb_image = Image.new('RGB', watermarked.size, (255, 255, 255))
+                    rgb_image.paste(watermarked, mask=watermarked.split()[-1])
+                    del watermarked
+                    watermarked = rgb_image
+                    gc.collect()
+                    self._log_memory_usage("after RGB conversion")
+            except Exception as e:
+                self.logger.error(f'RGB conversion failed: {str(e)}')
+                return self._create_error_image(f"RGB conversion failed: {str(e)}")
             
-            # Clean up watermarked image from memory  
-            del watermarked
-            del image
-            gc.collect()
-            
-            return result
+            # Step 5: Compress the image to meet Discord's file size limits
+            try:
+                self.logger.info("Starting compression...")
+                result = self._compress_image(watermarked, max_file_size_mb)
+                
+                # Final cleanup
+                del watermarked
+                gc.collect()
+                self._log_memory_usage("processing complete")
+                
+                return result
+                
+            except Exception as e:
+                self.logger.error(f'Compression failed: {str(e)}')
+                return self._create_error_image(f"Compression failed: {str(e)}")
             
         except Exception as e:
-            self.logger.error(f'Error processing image: {str(e)}')
-            # Return a fallback error image
-            return self._create_error_image(f"Error processing image: {str(e)}")
+            self.logger.error(f'Critical error processing image: {str(e)}')
+            # Force cleanup on any error
+            gc.collect()
+            self._log_memory_usage("after error cleanup")
+            return self._create_error_image(f"Processing error: {str(e)}")
     
     def _preprocess_large_image(self, image_bytes: bytes) -> bytes:
         """

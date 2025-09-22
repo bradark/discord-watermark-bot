@@ -1,6 +1,7 @@
 # Core Python packages
 requests>=2.31.0
 python-dotenv>=1.0.0
+psutil>=5.9.5
 
 # Bot frameworks
 discord.py>=2.3.0

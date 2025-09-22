@@ -142,17 +142,29 @@ class WatermarkBot(commands.Bot):
                 
                 # Add watermark with compression (with error handling)
                 try:
-                    watermarked_image = self.image_processor.add_watermark(
-                        image_bytes, 
-                        opacity=self.watermark_opacity,
-                        spacing=self.watermark_spacing,
-                        max_watermark_size_ratio=self.max_watermark_size_ratio,
-                        max_file_size_mb=self.max_file_size_mb
+                    self.logger.info(f'Starting watermark processing for: {filename}')
+                    
+                    # Process with timeout to prevent hanging/crashes
+                    watermarked_image = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            self.image_processor.add_watermark,
+                            image_bytes,
+                            opacity=self.watermark_opacity,
+                            spacing=self.watermark_spacing,
+                            max_watermark_size_ratio=self.max_watermark_size_ratio,
+                            max_file_size_mb=self.max_file_size_mb
+                        ),
+                        timeout=180  # 3 minute timeout for very large images
                     )
                     
                     # Log the compressed file size
                     compressed_size_mb = watermarked_image.tell() / (1024 * 1024)
-                    self.logger.info(f'Compressed image size: {compressed_size_mb:.2f}MB')
+                    self.logger.info(f'Successfully processed {filename}: {compressed_size_mb:.2f}MB')
+                    
+                except asyncio.TimeoutError:
+                    self.logger.error(f'Processing timeout for {filename} (>3 minutes) - skipping')
+                    failed_images.append(f"{filename} (timeout)")
+                    continue
                     
                 except Exception as e:
                     self.logger.error(f'Failed to process image {filename}: {str(e)}')
