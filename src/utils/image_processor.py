@@ -4,6 +4,7 @@ Image processing utilities for watermarking
 
 import io
 import os
+import logging
 from PIL import Image, ImageDraw, ImageFont
 from typing import Tuple, Optional, Union
 
@@ -15,6 +16,7 @@ class ImageProcessor:
         self.watermark_text = watermark_text
         self.watermark_image_path = watermark_image_path
         self._watermark_image = None
+        self.logger = logging.getLogger(__name__)
         
         # Load watermark image if path is provided
         if watermark_image_path and os.path.exists(watermark_image_path):
@@ -218,9 +220,9 @@ class ImageProcessor:
         # Composite the overlay onto the original image
         return Image.alpha_composite(image, overlay)
     
-    def _compress_image(self, image: Image.Image, max_file_size_mb: float = 8.0) -> io.BytesIO:
+    def _compress_image(self, image: Image.Image, max_file_size_mb: float = 3.0) -> io.BytesIO:
         """
-        Compress image to meet Discord file size limits
+        Compress image to meet Discord file size limits with aggressive compression
         
         Args:
             image: PIL Image to compress
@@ -231,72 +233,91 @@ class ImageProcessor:
         """
         max_file_size_bytes = int(max_file_size_mb * 1024 * 1024)
         
-        # Try PNG first (lossless)
-        output = io.BytesIO()
-        image.save(output, format='PNG', optimize=True)
-        
-        if output.tell() <= max_file_size_bytes:
-            output.seek(0)
-            return output
-        
-        # If PNG is too large, try progressive compression strategies
-        
-        # Strategy 1: Resize image if it's very large
+        # Start with aggressive resizing for very large images
         original_size = image.size
         current_image = image.copy()
-        resize_factor = 1.0
         
-        # If image is very large, resize it down
-        while max(current_image.size) > 2048 and output.tell() > max_file_size_bytes:
-            resize_factor *= 0.9
-            new_size = (int(original_size[0] * resize_factor), int(original_size[1] * resize_factor))
+        # If image is very large, resize it down immediately
+        max_dimension = 1920  # Start with 1920px max dimension
+        if max(current_image.size) > max_dimension:
+            ratio = max_dimension / max(current_image.size)
+            new_size = (int(original_size[0] * ratio), int(original_size[1] * ratio))
             current_image = image.resize(new_size, Image.Resampling.LANCZOS)
-            
-            output = io.BytesIO()
-            current_image.save(output, format='PNG', optimize=True)
+            self.logger.info(f'Pre-resized image from {original_size} to {new_size}')
         
-        if output.tell() <= max_file_size_bytes:
-            output.seek(0)
-            return output
-        
-        # Strategy 2: Switch to JPEG with progressive quality reduction
-        qualities = [95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30]
+        # Try JPEG with aggressive compression first (most efficient)
+        qualities = [85, 75, 65, 55, 45, 35, 25, 20, 15, 10]
         
         for quality in qualities:
             output = io.BytesIO()
             
             # Convert to RGB for JPEG if needed
+            jpeg_image = current_image
             if current_image.mode in ('RGBA', 'LA', 'P'):
                 rgb_image = Image.new('RGB', current_image.size, (255, 255, 255))
                 if current_image.mode == 'P':
                     current_image = current_image.convert('RGBA')
                 if current_image.mode in ('RGBA', 'LA'):
                     rgb_image.paste(current_image, mask=current_image.split()[-1] if current_image.mode == 'RGBA' else None)
-                current_image = rgb_image
+                jpeg_image = rgb_image
             
-            current_image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
+            jpeg_image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
+            
+            file_size_mb = output.tell() / (1024 * 1024)
+            self.logger.info(f'JPEG quality {quality}: {file_size_mb:.2f}MB')
             
             if output.tell() <= max_file_size_bytes:
                 output.seek(0)
                 return output
         
-        # Strategy 3: Further resize if still too large
-        while output.tell() > max_file_size_bytes and min(current_image.size) > 200:
-            resize_factor *= 0.8
+        # If still too large, progressively resize further
+        resize_steps = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3]
+        
+        for resize_factor in resize_steps:
             new_size = (int(original_size[0] * resize_factor), int(original_size[1] * resize_factor))
-            current_image = image.resize(new_size, Image.Resampling.LANCZOS)
+            if min(new_size) < 100:  # Don't go too small
+                break
+                
+            resized_image = image.resize(new_size, Image.Resampling.LANCZOS)
             
             # Convert to RGB for JPEG
-            if current_image.mode in ('RGBA', 'LA', 'P'):
-                rgb_image = Image.new('RGB', current_image.size, (255, 255, 255))
-                if current_image.mode == 'P':
-                    current_image = current_image.convert('RGBA')
-                if current_image.mode in ('RGBA', 'LA'):
-                    rgb_image.paste(current_image, mask=current_image.split()[-1] if current_image.mode == 'RGBA' else None)
-                current_image = rgb_image
+            if resized_image.mode in ('RGBA', 'LA', 'P'):
+                rgb_image = Image.new('RGB', resized_image.size, (255, 255, 255))
+                if resized_image.mode == 'P':
+                    resized_image = resized_image.convert('RGBA')
+                if resized_image.mode in ('RGBA', 'LA'):
+                    rgb_image.paste(resized_image, mask=resized_image.split()[-1] if resized_image.mode == 'RGBA' else None)
+                resized_image = rgb_image
             
-            output = io.BytesIO()
-            current_image.save(output, format='JPEG', quality=50, optimize=True, progressive=True)
+            # Try multiple quality levels for this size
+            for quality in [60, 45, 30, 20, 15]:
+                output = io.BytesIO()
+                resized_image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
+                
+                file_size_mb = output.tell() / (1024 * 1024)
+                self.logger.info(f'Resize {resize_factor:.1f}, Quality {quality}: {file_size_mb:.2f}MB')
+                
+                if output.tell() <= max_file_size_bytes:
+                    output.seek(0)
+                    return output
+        
+        # Ultimate fallback - very small image with lowest quality
+        final_size = (400, 300)  # Very small fallback
+        final_image = image.resize(final_size, Image.Resampling.LANCZOS)
+        
+        if final_image.mode in ('RGBA', 'LA', 'P'):
+            rgb_image = Image.new('RGB', final_image.size, (255, 255, 255))
+            if final_image.mode == 'P':
+                final_image = final_image.convert('RGBA')
+            if final_image.mode in ('RGBA', 'LA'):
+                rgb_image.paste(final_image, mask=final_image.split()[-1] if final_image.mode == 'RGBA' else None)
+            final_image = rgb_image
+        
+        output = io.BytesIO()
+        final_image.save(output, format='JPEG', quality=10, optimize=True)
+        
+        file_size_mb = output.tell() / (1024 * 1024)
+        self.logger.warning(f'Using fallback compression: {file_size_mb:.2f}MB at {final_size}')
         
         output.seek(0)
         return output

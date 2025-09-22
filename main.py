@@ -39,7 +39,7 @@ async def main():
     watermark_opacity = int(get_env_var('WATERMARK_OPACITY', '128'))
     watermark_spacing = int(get_env_var('WATERMARK_SPACING', '50'))
     max_watermark_size_ratio = float(get_env_var('WATERMARK_MAX_SIZE_RATIO', '0.15'))
-    max_file_size_mb = float(get_env_var('MAX_FILE_SIZE_MB', '8.0'))
+    max_file_size_mb = float(get_env_var('MAX_FILE_SIZE_MB', '3.0'))
     
     # Validate required configuration
     if not discord_token:

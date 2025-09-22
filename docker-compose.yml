@@ -19,7 +19,7 @@ services:
       - WATERMARK_MAX_SIZE_RATIO=${WATERMARK_MAX_SIZE_RATIO:-0.4}
       
       # File Size Configuration
-      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-8.0}
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-3.0}
       
       # Logging
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
