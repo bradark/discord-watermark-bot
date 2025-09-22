@@ -55,18 +55,19 @@ class ImageProcessor:
         
         return watermark
     
-    def add_watermark(self, image_bytes: bytes, opacity: int = 128, spacing: int = 50, max_watermark_size_ratio: float = 0.15) -> io.BytesIO:
+    def add_watermark(self, image_bytes: bytes, opacity: int = 128, spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0) -> io.BytesIO:
         """
-        Add a watermark to an image (either image-based or text-based)
+        Add a watermark to an image (either image-based or text-based) with compression
         
         Args:
             image_bytes: Original image as bytes
             opacity: Watermark opacity (0-255)
             spacing: Spacing between repeated watermarks (for image watermarks)
             max_watermark_size_ratio: Maximum size of watermark relative to image (0.1 = 10%)
+            max_file_size_mb: Maximum file size in MB (Discord webhook limit is 25MB, we use 8MB for safety)
             
         Returns:
-            BytesIO object containing the watermarked image
+            BytesIO object containing the watermarked and compressed image
         """
         # Open the image
         image = Image.open(io.BytesIO(image_bytes))
@@ -88,12 +89,8 @@ class ImageProcessor:
             rgb_image.paste(watermarked, mask=watermarked.split()[-1])
             watermarked = rgb_image
         
-        # Save to BytesIO
-        output = io.BytesIO()
-        watermarked.save(output, format='PNG')
-        output.seek(0)
-        
-        return output
+        # Compress the image to meet Discord's file size limits
+        return self._compress_image(watermarked, max_file_size_mb)
     
     def _add_image_watermark(self, image: Image.Image, opacity: int, spacing: int, max_size_ratio: float = 0.15) -> Image.Image:
         """
@@ -220,6 +217,89 @@ class ImageProcessor:
         
         # Composite the overlay onto the original image
         return Image.alpha_composite(image, overlay)
+    
+    def _compress_image(self, image: Image.Image, max_file_size_mb: float = 8.0) -> io.BytesIO:
+        """
+        Compress image to meet Discord file size limits
+        
+        Args:
+            image: PIL Image to compress
+            max_file_size_mb: Maximum file size in MB
+            
+        Returns:
+            BytesIO object containing compressed image
+        """
+        max_file_size_bytes = int(max_file_size_mb * 1024 * 1024)
+        
+        # Try PNG first (lossless)
+        output = io.BytesIO()
+        image.save(output, format='PNG', optimize=True)
+        
+        if output.tell() <= max_file_size_bytes:
+            output.seek(0)
+            return output
+        
+        # If PNG is too large, try progressive compression strategies
+        
+        # Strategy 1: Resize image if it's very large
+        original_size = image.size
+        current_image = image.copy()
+        resize_factor = 1.0
+        
+        # If image is very large, resize it down
+        while max(current_image.size) > 2048 and output.tell() > max_file_size_bytes:
+            resize_factor *= 0.9
+            new_size = (int(original_size[0] * resize_factor), int(original_size[1] * resize_factor))
+            current_image = image.resize(new_size, Image.Resampling.LANCZOS)
+            
+            output = io.BytesIO()
+            current_image.save(output, format='PNG', optimize=True)
+        
+        if output.tell() <= max_file_size_bytes:
+            output.seek(0)
+            return output
+        
+        # Strategy 2: Switch to JPEG with progressive quality reduction
+        qualities = [95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30]
+        
+        for quality in qualities:
+            output = io.BytesIO()
+            
+            # Convert to RGB for JPEG if needed
+            if current_image.mode in ('RGBA', 'LA', 'P'):
+                rgb_image = Image.new('RGB', current_image.size, (255, 255, 255))
+                if current_image.mode == 'P':
+                    current_image = current_image.convert('RGBA')
+                if current_image.mode in ('RGBA', 'LA'):
+                    rgb_image.paste(current_image, mask=current_image.split()[-1] if current_image.mode == 'RGBA' else None)
+                current_image = rgb_image
+            
+            current_image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
+            
+            if output.tell() <= max_file_size_bytes:
+                output.seek(0)
+                return output
+        
+        # Strategy 3: Further resize if still too large
+        while output.tell() > max_file_size_bytes and min(current_image.size) > 200:
+            resize_factor *= 0.8
+            new_size = (int(original_size[0] * resize_factor), int(original_size[1] * resize_factor))
+            current_image = image.resize(new_size, Image.Resampling.LANCZOS)
+            
+            # Convert to RGB for JPEG
+            if current_image.mode in ('RGBA', 'LA', 'P'):
+                rgb_image = Image.new('RGB', current_image.size, (255, 255, 255))
+                if current_image.mode == 'P':
+                    current_image = current_image.convert('RGBA')
+                if current_image.mode in ('RGBA', 'LA'):
+                    rgb_image.paste(current_image, mask=current_image.split()[-1] if current_image.mode == 'RGBA' else None)
+                current_image = rgb_image
+            
+            output = io.BytesIO()
+            current_image.save(output, format='JPEG', quality=50, optimize=True, progressive=True)
+        
+        output.seek(0)
+        return output
     
     def is_valid_image(self, image_bytes: bytes) -> bool:
         """

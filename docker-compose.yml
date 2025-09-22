@@ -18,6 +18,9 @@ services:
       - WATERMARK_SPACING=${WATERMARK_SPACING:-0}
       - WATERMARK_MAX_SIZE_RATIO=${WATERMARK_MAX_SIZE_RATIO:-0.4}
       
+      # File Size Configuration
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-8.0}
+      
       # Logging
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     volumes:

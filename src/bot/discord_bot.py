@@ -16,7 +16,7 @@ from ..utils.image_processor import ImageProcessor
 class WatermarkBot(commands.Bot):
     """Discord bot for processing images with watermarks"""
     
-    def __init__(self, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15):
+    def __init__(self, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0):
         # Set up intents
         intents = discord.Intents.default()
         intents.message_content = True
@@ -28,6 +28,7 @@ class WatermarkBot(commands.Bot):
         self.watermark_opacity = watermark_opacity
         self.watermark_spacing = watermark_spacing
         self.max_watermark_size_ratio = max_watermark_size_ratio
+        self.max_file_size_mb = max_file_size_mb
         self.image_processor = ImageProcessor(watermark_image_path, watermark_text)
         self.logger = logging.getLogger(__name__)
         
@@ -132,13 +133,18 @@ class WatermarkBot(commands.Bot):
                     failed_images.append(filename)
                     continue
                 
-                # Add watermark
+                # Add watermark with compression
                 watermarked_image = self.image_processor.add_watermark(
                     image_bytes, 
                     opacity=self.watermark_opacity,
                     spacing=self.watermark_spacing,
-                    max_watermark_size_ratio=self.max_watermark_size_ratio
+                    max_watermark_size_ratio=self.max_watermark_size_ratio,
+                    max_file_size_mb=self.max_file_size_mb
                 )
+                
+                # Log the compressed file size
+                file_size_mb = watermarked_image.tell() / (1024 * 1024)
+                self.logger.info(f'Compressed image size: {file_size_mb:.2f}MB')
                 
                 # Create a new filename for the watermarked image
                 name, ext = os.path.splitext(filename)
@@ -192,13 +198,18 @@ class WatermarkBot(commands.Bot):
                     failed_images.append(attachment.filename)
                     continue
                 
-                # Add watermark
+                # Add watermark with compression
                 watermarked_image = self.image_processor.add_watermark(
                     image_bytes, 
                     opacity=self.watermark_opacity,
                     spacing=self.watermark_spacing,
-                    max_watermark_size_ratio=self.max_watermark_size_ratio
+                    max_watermark_size_ratio=self.max_watermark_size_ratio,
+                    max_file_size_mb=self.max_file_size_mb
                 )
+                
+                # Log the compressed file size
+                file_size_mb = watermarked_image.tell() / (1024 * 1024)
+                self.logger.info(f'Compressed image size: {file_size_mb:.2f}MB')
                 
                 # Create a new filename for the watermarked image
                 name, ext = os.path.splitext(attachment.filename)
@@ -418,7 +429,7 @@ class WatermarkBot(commands.Bot):
         await ctx.send(f'Pong! Latency: {latency}ms')
 
 
-async def create_bot(token: str, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15) -> WatermarkBot:
+async def create_bot(token: str, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0) -> WatermarkBot:
     """
     Create and return a configured bot instance
     
@@ -430,9 +441,10 @@ async def create_bot(token: str, channel_id: int, watermark_image_path: str = No
         watermark_opacity: Opacity of the watermark (0-255)
         watermark_spacing: Spacing between repeated watermarks
         max_watermark_size_ratio: Maximum watermark size as ratio of image size
+        max_file_size_mb: Maximum file size in MB for Discord webhooks
         
     Returns:
         WatermarkBot instance
     """
-    bot = WatermarkBot(channel_id, watermark_image_path, watermark_text, watermark_opacity, watermark_spacing, max_watermark_size_ratio)
+    bot = WatermarkBot(channel_id, watermark_image_path, watermark_text, watermark_opacity, watermark_spacing, max_watermark_size_ratio, max_file_size_mb)
     return bot
