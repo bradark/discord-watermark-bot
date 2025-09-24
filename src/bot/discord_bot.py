@@ -306,14 +306,14 @@ class WatermarkBot(commands.Bot):
                                 first_message = await webhook.send(
                                     content=success_message,
                                     files=batch,
-                                    username=message.author.display_name,
+                                    username="Watermark Bot",
                                     avatar_url=avatar_url,
                                     wait=True
                                 )
                             else:
                                 await webhook.send(
                                     files=batch,
-                                    username=message.author.display_name,
+                                    username="Watermark Bot",
                                     avatar_url=avatar_url,
                                     wait=True
                                 )
