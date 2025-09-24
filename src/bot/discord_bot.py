@@ -291,7 +291,7 @@ class WatermarkBot(commands.Bot):
                         posted_message = await webhook.send(
                             content=success_message,
                             files=files,
-                            username=message.author.display_name,
+                            username="Watermark Bot",
                             avatar_url=avatar_url,
                             wait=True
                         )
