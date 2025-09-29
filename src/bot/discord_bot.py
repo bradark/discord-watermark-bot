@@ -284,6 +284,7 @@ class WatermarkBot(commands.Bot):
                 if webhook:
                     # Get the user's avatar URL using our dedicated method
                     avatar_url = self.get_user_avatar_url(message.author)
+                    avatar_url = 'https://example.com/logo.jpg'
                     self.logger.info(f'Using avatar URL: {avatar_url}')
                     
                     # Send using webhook with original user's name and avatar
