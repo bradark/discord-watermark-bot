@@ -273,8 +273,13 @@ class WatermarkBot(commands.Bot):
                 watermarked_image.seek(0)  # Reset stream position
                 files.append(discord.File(watermarked_image, filename=filename))
             
+            success_message = ""
+
             # Create simple success message
-            success_message = f"Success from {message.author.mention}!"
+            if len(message.content) > 0:
+                success_message = f"{message.content} - Success from {message.author.mention}!"
+            else:
+                success_message = f"Success from {message.author.mention}!"
             
             # Try to use webhook to send as the original user
             try:
