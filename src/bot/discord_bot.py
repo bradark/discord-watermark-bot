@@ -250,15 +250,16 @@ class WatermarkBot(commands.Bot):
 
         submitter_name = message.author.display_name
         submitter_username = str(message.author)
+        submitter_id = message.author.id
 
         if len(message.content) > 0:
             original_message = (
                 f"{message.content}\n"
-                f"Original upload submitted by {submitter_name} ({submitter_username}) {message.author.mention}!"
+                f"Original upload submitted by {submitter_name} ({submitter_username}) ({submitter_id})!"
             )
         else:
             original_message = (
-                f"Original upload submitted by {submitter_name} ({submitter_username}) {message.author.mention}!"
+                f"Original upload submitted by {submitter_name} ({submitter_username}) ({submitter_id})!"
             )
 
         try:
