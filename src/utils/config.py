@@ -17,6 +17,7 @@ class Config:
         # Discord configuration
         self.discord_token = os.getenv('DISCORD_TOKEN')
         self.discord_channel_id = self._get_int_env('DISCORD_CHANNEL_ID')
+        self.original_image_channel_id = self._get_int_env('ORIGINAL_IMAGE_CHANNEL_ID')
         self.watermark_text = os.getenv('WATERMARK_TEXT', 'WATERMARK BOT')
         self.watermark_image_path = os.getenv('WATERMARK_IMAGE_PATH')
         self.watermark_opacity = self._get_int_env('WATERMARK_OPACITY', 128)

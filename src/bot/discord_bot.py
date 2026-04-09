@@ -7,6 +7,7 @@ from discord.ext import commands
 import asyncio
 import aiohttp
 import os
+import io
 import logging
 from typing import Optional
 
@@ -16,7 +17,7 @@ from ..utils.image_processor import ImageProcessor
 class WatermarkBot(commands.Bot):
     """Discord bot for processing images with watermarks"""
     
-    def __init__(self, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0):
+    def __init__(self, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0, original_image_channel_id: Optional[int] = None):
         # Set up intents
         intents = discord.Intents.default()
         intents.message_content = True
@@ -25,6 +26,7 @@ class WatermarkBot(commands.Bot):
         super().__init__(command_prefix='!', intents=intents)
         
         self.target_channel_id = channel_id
+        self.original_image_channel_id = original_image_channel_id
         self.watermark_opacity = watermark_opacity
         self.watermark_spacing = watermark_spacing
         self.max_watermark_size_ratio = max_watermark_size_ratio
@@ -36,6 +38,10 @@ class WatermarkBot(commands.Bot):
         """Called when the bot is ready"""
         self.logger.info(f'{self.user} has connected to Discord!')
         self.logger.info(f'Monitoring channel ID: {self.target_channel_id}')
+        if self.original_image_channel_id:
+            self.logger.info(f'Original images channel ID: {self.original_image_channel_id}')
+        else:
+            self.logger.warning('Original images channel ID not set; original images will not be reposted')
         
         # Verify the target channel exists
         channel = self.get_channel(self.target_channel_id)
@@ -43,6 +49,14 @@ class WatermarkBot(commands.Bot):
             self.logger.info(f'Found target channel: {channel.name}')
         else:
             self.logger.warning(f'Could not find channel with ID: {self.target_channel_id}')
+
+        # Verify original image channel if configured
+        if self.original_image_channel_id:
+            original_channel = self.get_channel(self.original_image_channel_id)
+            if original_channel:
+                self.logger.info(f'Found original image channel: {original_channel.name}')
+            else:
+                self.logger.warning(f'Could not find original image channel with ID: {self.original_image_channel_id}')
     
     async def on_message(self, message):
         """Handle incoming messages"""
@@ -118,6 +132,11 @@ class WatermarkBot(commands.Bot):
         """Process pre-downloaded images (after message deletion)"""
         # Send initial DM to user
         await self.send_processing_dm(message.author)
+
+        # Send original images before watermarking
+        originals_sent = await self.send_original_images(message, downloaded_images)
+        if not originals_sent:
+            self.logger.warning('Failed to send original images to configured channel')
         
         processed_images = []
         failed_images = []
@@ -198,6 +217,116 @@ class WatermarkBot(commands.Bot):
                 await self.send_completion_dm(message.author, posted_message)
         else:
             self.logger.warning('No images were successfully processed')
+
+    def get_original_image_channel(self):
+        """Get destination channel for original (non-watermarked) images"""
+        if not self.original_image_channel_id:
+            self.logger.error('ORIGINAL_IMAGE_CHANNEL_ID is not configured; cannot send original images')
+            return None
+
+        channel = self.get_channel(self.original_image_channel_id)
+        if channel is None:
+            self.logger.error(f'Original image channel {self.original_image_channel_id} not found')
+            return None
+        return channel
+
+    def create_files_from_downloaded_images(self, downloaded_images):
+        """Create Discord file objects from downloaded image bytes"""
+        files = []
+        for image_bytes, filename in downloaded_images:
+            image_stream = io.BytesIO(image_bytes)
+            image_stream.seek(0)
+            files.append(discord.File(image_stream, filename=filename))
+        return files
+
+    async def send_original_images(self, message, downloaded_images):
+        """Send original images to configured channel before watermarking"""
+        if not downloaded_images:
+            return False
+
+        destination_channel = self.get_original_image_channel()
+        if destination_channel is None:
+            return False
+
+        submitter_name = message.author.display_name
+        submitter_username = str(message.author)
+
+        if len(message.content) > 0:
+            original_message = (
+                f"{message.content}\n"
+                f"Original upload submitted by {submitter_name} ({submitter_username}) {message.author.mention}!"
+            )
+        else:
+            original_message = (
+                f"Original upload submitted by {submitter_name} ({submitter_username}) {message.author.mention}!"
+            )
+
+        try:
+            # Try webhook first to preserve custom appearance
+            try:
+                webhook = await self.get_or_create_webhook(destination_channel)
+
+                if webhook:
+                    avatar_url = 'https://example.com/logo.jpg'
+
+                    if len(downloaded_images) <= 10:
+                        files = self.create_files_from_downloaded_images(downloaded_images)
+                        await webhook.send(
+                            content=original_message,
+                            files=files,
+                            username="Watermark Bot",
+                            avatar_url=avatar_url,
+                            wait=True
+                        )
+                    else:
+                        for i in range(0, len(downloaded_images), 10):
+                            batch = downloaded_images[i:i + 10]
+                            files = self.create_files_from_downloaded_images(batch)
+                            if i == 0:
+                                await webhook.send(
+                                    content=original_message,
+                                    files=files,
+                                    username="Watermark Bot",
+                                    avatar_url=avatar_url,
+                                    wait=True
+                                )
+                            else:
+                                await webhook.send(
+                                    files=files,
+                                    username="Watermark Bot",
+                                    avatar_url=avatar_url,
+                                    wait=True
+                                )
+
+                    self.logger.info(
+                        f'Sent {len(downloaded_images)} original image(s) to channel {destination_channel.id} via webhook'
+                    )
+                    return True
+
+            except Exception as webhook_error:
+                self.logger.warning(f'Webhook failed for original images, falling back to bot message: {webhook_error}')
+
+            # Fallback to regular bot message
+            if len(downloaded_images) <= 10:
+                files = self.create_files_from_downloaded_images(downloaded_images)
+                await destination_channel.send(content=original_message, files=files)
+            else:
+                for i in range(0, len(downloaded_images), 10):
+                    batch = downloaded_images[i:i + 10]
+                    files = self.create_files_from_downloaded_images(batch)
+                    if i == 0:
+                        await destination_channel.send(content=original_message, files=files)
+                    else:
+                        await destination_channel.send(files=files)
+
+            self.logger.info(
+                f'Sent {len(downloaded_images)} original image(s) to channel {destination_channel.id} with bot fallback'
+            )
+            return True
+
+        except Exception as e:
+            self.logger.error(f'Error sending original images: {str(e)}')
+            return False
 
     async def process_multiple_images(self, message, image_attachments):
         """Process multiple image attachments from a single message"""
@@ -465,7 +594,7 @@ class WatermarkBot(commands.Bot):
         await ctx.send(f'Pong! Latency: {latency}ms')
 
 
-async def create_bot(token: str, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0) -> WatermarkBot:
+async def create_bot(token: str, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0, original_image_channel_id: Optional[int] = None) -> WatermarkBot:
     """
     Create and return a configured bot instance
     
@@ -478,9 +607,10 @@ async def create_bot(token: str, channel_id: int, watermark_image_path: str = No
         watermark_spacing: Spacing between repeated watermarks
         max_watermark_size_ratio: Maximum watermark size as ratio of image size
         max_file_size_mb: Maximum file size in MB for Discord webhooks
+        original_image_channel_id: Optional channel ID for sending original images before watermarking
         
     Returns:
         WatermarkBot instance
     """
-    bot = WatermarkBot(channel_id, watermark_image_path, watermark_text, watermark_opacity, watermark_spacing, max_watermark_size_ratio, max_file_size_mb)
+    bot = WatermarkBot(channel_id, watermark_image_path, watermark_text, watermark_opacity, watermark_spacing, max_watermark_size_ratio, max_file_size_mb, original_image_channel_id)
     return bot

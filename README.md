@@ -2,8 +2,9 @@
 
 A Discord bot that automatically watermarks images posted in a specific channel. When an image is posted, the bot will:
 1. Instantly delete the original image
-2. Add a watermark to the image
-3. Post the watermarked image back to the channel
+2. Post the original image (without watermark) to a configured channel
+3. Add a watermark to the image
+4. Post the watermarked image back to the channel
 
 ## Features
 
@@ -60,6 +61,7 @@ python setup.py
 ```env
 DISCORD_TOKEN=your_bot_token_here
 DISCORD_CHANNEL_ID=your_channel_id_here
+ORIGINAL_IMAGE_CHANNEL_ID=your_original_images_channel_id_here
 WATERMARK_IMAGE_PATH=assets/watermark.png
 WATERMARK_OPACITY=128
 WATERMARK_SPACING=50
@@ -88,9 +90,10 @@ python main.py
 ### How It Works
 1. User posts an image in the monitored channel
 2. Bot immediately deletes the original message
-3. Bot downloads and processes the image
-4. Bot adds a repeating watermark pattern across the entire image
-5. Bot posts the watermarked image back to the channel
+3. Bot reposts the original image (without watermark) to the configured original-images channel
+4. Bot downloads and processes the image
+5. Bot adds a repeating watermark pattern across the entire image
+6. Bot posts the watermarked image back to the monitored channel
 
 ### Watermark Types
 - **Image Watermarks**: Custom PNG/JPEG images that tile across the image
@@ -135,6 +138,7 @@ discord-watermark-bot/
 ### Environment Variables
 - `DISCORD_TOKEN` - Your Discord bot token (required)
 - `DISCORD_CHANNEL_ID` - Target channel ID to monitor (required)
+- `ORIGINAL_IMAGE_CHANNEL_ID` - Channel ID to post original images before watermarking (optional, if omitted originals are not reposted)
 - `WATERMARK_TEXT` - Text to add to images (default: "WATERMARK BOT")
 - `LOG_LEVEL` - Logging level (default: "INFO")
 - `DEBUG` - Enable debug mode (default: "False")

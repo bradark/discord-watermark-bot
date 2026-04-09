@@ -40,6 +40,7 @@ async def main():
     watermark_spacing = int(get_env_var('WATERMARK_SPACING', '50'))
     max_watermark_size_ratio = float(get_env_var('WATERMARK_MAX_SIZE_RATIO', '0.15'))
     max_file_size_mb = float(get_env_var('MAX_FILE_SIZE_MB', '3.0'))
+    original_image_channel_id_str = get_env_var('ORIGINAL_IMAGE_CHANNEL_ID')
     
     # Validate required configuration
     if not discord_token:
@@ -58,6 +59,16 @@ async def main():
         logger.error(f"Invalid DISCORD_CHANNEL_ID: {channel_id_str}")
         logger.error("DISCORD_CHANNEL_ID must be a valid integer")
         return
+
+    original_image_channel_id = None
+    if original_image_channel_id_str:
+        try:
+            original_image_channel_id = int(original_image_channel_id_str)
+        except ValueError:
+            logger.warning(
+                f"Invalid ORIGINAL_IMAGE_CHANNEL_ID: {original_image_channel_id_str}. "
+                "Original images will not be reposted."
+            )
     
     # Create and start the bot
     try:
@@ -68,6 +79,9 @@ async def main():
         logger.info(f"Watermark spacing: {watermark_spacing}")
         logger.info(f"Max watermark size ratio: {max_watermark_size_ratio}")
         logger.info(f"Max file size: {max_file_size_mb}MB")
+        logger.info(
+            f"Original images channel: {original_image_channel_id if original_image_channel_id else 'not configured (original repost disabled)'}"
+        )
         
         bot = await create_bot(
             discord_token, 
@@ -77,7 +91,8 @@ async def main():
             watermark_opacity,
             watermark_spacing,
             max_watermark_size_ratio,
-            max_file_size_mb
+            max_file_size_mb,
+            original_image_channel_id
         )
         
         logger.info("Starting Discord bot...")
