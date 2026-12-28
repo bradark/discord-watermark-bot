@@ -40,7 +40,7 @@ check_docker() {
 check_env() {
     if [ ! -f ".env" ]; then
         print_warning ".env file not found. Creating from template..."
-        cp .env.docker .env
+        cp .env.example .env
         print_warning "Please edit .env file with your Discord bot token and channel ID"
         return 1
     fi

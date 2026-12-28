@@ -29,7 +29,7 @@ discord-watermark-bot/
 
 ### 3. Configure the Bot
 
-Edit your `config/.env` file:
+Edit your `.env` file:
 ```env
 # Watermark Configuration
 WATERMARK_IMAGE_PATH=assets/watermark.png  # Path to your watermark image
@@ -41,8 +41,8 @@ WATERMARK_TEXT=WATERMARK BOT              # Fallback text if image fails to load
 ## Configuration Options
 
 ### WATERMARK_IMAGE_PATH
-- **Default**: `assets/watermark.png`
-- **Description**: Path to your watermark image file
+- **Default**: none (the text watermark is used), `.env.example` sets `assets/watermark.png`
+- **Description**: Path to your watermark image file, absolute or relative to the project folder
 - **Supported formats**: PNG, JPEG, GIF, BMP, WebP (PNG with transparency recommended)
 
 ### WATERMARK_OPACITY

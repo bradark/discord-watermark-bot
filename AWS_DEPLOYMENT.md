@@ -23,7 +23,7 @@ This guide explains the differences between local and AWS deployment and how to 
 - Increased Docker memory limit to 1GB
 - AWS-specific memory monitoring with warnings at 800MB
 - Automatic garbage collection on high memory usage
-- Hard limit of 30MB input files on AWS (vs 50MB locally)
+- Configurable input size limit (set `MAX_PROCESSING_SIZE_MB=30` on AWS, default 50)
 
 ### Timeout Adjustments
 - **AWS**: 2-minute timeout per image
@@ -46,8 +46,8 @@ deploy:
 
 ### 1. Copy AWS Environment
 ```bash
-cp .env.aws .env
-# Edit .env with your actual Discord tokens
+cp .env.example .env
+# Edit .env with your Discord token and channel ID, and set AWS_DEPLOYMENT=true
 ```
 
 ### 2. Build and Deploy
@@ -63,8 +63,8 @@ docker-compose logs -f
 
 ### 4. Look for These AWS-Specific Log Messages
 - `High memory usage on AWS: XXXXmb`
-- `Image too large for AWS processing: XXmb`
-- `Processing timeout for filename (>2 minutes)`
+- `Image too large: XXMB (limit: XXMB)`
+- `Processing timeout for filename (>120 seconds)`
 
 ## AWS Instance Recommendations
 
@@ -90,7 +90,7 @@ docker-compose logs -f
 ### Images Taking Too Long
 1. Check CPU credits (for burstable instances)
 2. Consider upgrading to c5/m5 instances for consistent CPU
-3. Reduce timeout if needed
+3. Lower `PROCESSING_TIMEOUT_SECONDS` if needed
 
 ### Out of Memory Errors
 1. Reduce MAX_PROCESSING_SIZE_MB to 20MB or lower

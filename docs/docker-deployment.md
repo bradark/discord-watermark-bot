@@ -44,7 +44,7 @@ cd discord-watermark-bot
 
 Copy the environment template:
 ```bash
-cp .env.docker .env
+cp .env.example .env
 ```
 
 Edit `.env` file with your Discord credentials:
@@ -174,20 +174,13 @@ docker run -d \
 
 ### Environment Variables
 
-| Variable | Description | Default | Required |
-|----------|-------------|---------|----------|
-| `DISCORD_TOKEN` | Discord bot token | - | ✅ |
-| `DISCORD_CHANNEL_ID` | Target channel ID | - | ✅ |
-| `WATERMARK_TEXT` | Text watermark | WATERMARK BOT | ❌ |
-| `WATERMARK_OPACITY` | Watermark opacity (0-255) | 128 | ❌ |
-| `WATERMARK_SPACING` | Spacing between watermarks | 0 | ❌ |
-| `WATERMARK_MAX_SIZE_RATIO` | Max watermark size ratio | 0.4 | ❌ |
-| `LOG_LEVEL` | Logging level | INFO | ❌ |
+The container reads every setting from `.env`. Each one is described in [`.env.example`](../.env.example). Only `DISCORD_TOKEN` and `DISCORD_CHANNEL_ID` are required.
+
+To use a watermark image outside `assets/`, mount it into the container and set `WATERMARK_IMAGE_PATH` to its path there.
 
 ### Volume Mounts
 
 - `./assets:/app/assets:ro` - Watermark images (read-only)
-- `./config:/app/config:ro` - Configuration files (read-only)
 
 ### Resource Limits
 
@@ -260,7 +253,7 @@ sudo systemctl start docker
 **4. Environment File Not Found**
 ```bash
 # Copy template
-cp .env.docker .env
+cp .env.example .env
 
 # Edit with your values
 nano .env
@@ -296,7 +289,7 @@ docker inspect watermark-bot
 
 ### Security Considerations
 
-1. **Use Docker secrets** for sensitive data in production
+1. **Keep `.env` out of git** and readable only by you
 2. **Run as non-root user** (already configured)
 3. **Use read-only volumes** where possible
 4. **Enable Docker's user namespace remapping**
@@ -313,12 +306,7 @@ services:
     build: .
     container_name: watermark-bot-prod
     restart: always
-    environment:
-      - DISCORD_TOKEN_FILE=/run/secrets/discord_token
-      - DISCORD_CHANNEL_ID_FILE=/run/secrets/channel_id
-    secrets:
-      - discord_token
-      - channel_id
+    env_file: .env
     volumes:
       - ./assets:/app/assets:ro
     networks:
@@ -328,12 +316,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-secrets:
-  discord_token:
-    file: ./secrets/discord_token.txt
-  channel_id:
-    file: ./secrets/channel_id.txt
 
 networks:
   bot-network:
@@ -378,7 +360,7 @@ kompose convert -f docker-compose.yml
 
 ```bash
 # Backup environment and assets
-tar -czf watermark-bot-backup.tar.gz .env assets/ config/
+tar -czf watermark-bot-backup.tar.gz .env assets/
 ```
 
 ### Cleaning Up
