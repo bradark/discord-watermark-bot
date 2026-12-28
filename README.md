@@ -57,19 +57,10 @@ pip install -r requirements.txt
 python setup.py
 ```
 
-6. Edit `config/.env` with your Discord bot token and channel ID:
-```env
-DISCORD_TOKEN=your_bot_token_here
-DISCORD_CHANNEL_ID=your_channel_id_here
-ORIGINAL_IMAGE_CHANNEL_ID=your_original_images_channel_id_here
-WATERMARK_IMAGE_PATH=assets/watermark.png
-WATERMARK_OPACITY=128
-WATERMARK_SPACING=50
-WATERMARK_TEXT=WATERMARK BOT
-```
+6. Edit `.env` with your Discord bot token and channel ID. Git ignores this file, so your token stays out of the repository.
 
 ### 4. Customize Your Watermark (Optional)
-Replace `assets/watermark.png` with your own watermark image. See [Watermark Guide](docs/watermark-guide.md) for detailed instructions.
+Set `WATERMARK_IMAGE_PATH` in `.env` to your own watermark image. See [Watermark Guide](docs/watermark-guide.md) for detailed instructions.
 
 ### 3. Getting Channel ID
 1. Enable Developer Mode in Discord (User Settings > Advanced > Developer Mode)
@@ -115,9 +106,8 @@ discord-watermark-bot/
 ├── setup.py                    # Setup script for configuration
 ├── requirements.txt            # Python dependencies
 ├── README.md                   # This file
-├── config/                     # Configuration files
-│   ├── .env.example           # Environment variables template
-│   └── .env                   # Your actual configuration (created by setup)
+├── .env.example                # Settings template
+├── .env                        # Your actual configuration (created by setup, ignored by git)
 ├── src/                       # Source code modules
 │   ├── __init__.py
 │   ├── bot/                   # Bot-related modules
@@ -129,26 +119,17 @@ discord-watermark-bot/
 │       └── config.py          # Configuration management
 └── tests/                     # Test files
     ├── __init__.py
+    ├── test_config.py
+    ├── test_discord_bot.py
     ├── test_main.py
     └── test_image_processor.py
 ```
 
 ## Configuration
 
-### Environment Variables
-- `DISCORD_TOKEN` - Your Discord bot token (required)
-- `DISCORD_CHANNEL_ID` - Target channel ID to monitor (required)
-- `ORIGINAL_IMAGE_CHANNEL_ID` - Channel ID to post original images before watermarking (optional, if omitted originals are not reposted)
-- `WATERMARK_TEXT` - Text to add to images (default: "WATERMARK BOT")
-- `LOG_LEVEL` - Logging level (default: "INFO")
-- `DEBUG` - Enable debug mode (default: "False")
+Every setting is an environment variable. Set them in `.env`, or directly on your hosting service. Variables set on the host win over `.env`.
 
-### Watermark Customization
-The watermark is added to the bottom-right corner of images with:
-- Semi-transparent background
-- White text
-- Font size scales with image size
-- Configurable opacity
+[`.env.example`](.env.example) lists and explains all of them, including the watermark image, the posted messages, the webhook name and picture, and the size limits. Only `DISCORD_TOKEN` and `DISCORD_CHANNEL_ID` are required.
 
 ## Contributing
 

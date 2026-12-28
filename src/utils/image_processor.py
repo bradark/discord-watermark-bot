@@ -14,14 +14,19 @@ from typing import Tuple, Optional, Union
 class ImageProcessor:
     """Handles image processing operations including watermarking"""
     
-    def __init__(self, watermark_image_path: Optional[str] = None, watermark_text: str = "WATERMARK BOT"):
+    def __init__(self, watermark_image_path: Optional[str] = None, watermark_text: str = "WATERMARK BOT", font_path: str = "arial.ttf", max_processing_size_mb: float = 50, aws_deployment: bool = False):
         self.watermark_text = watermark_text
+        self.font_path = font_path
+        self.max_processing_size_mb = max_processing_size_mb
+        self.aws_deployment = aws_deployment
         self.watermark_image_path = watermark_image_path
         self._watermark_image = None
         self.logger = logging.getLogger(__name__)
         
         # Load watermark image if path is provided
-        if watermark_image_path and os.path.exists(watermark_image_path):
+        if watermark_image_path and not os.path.exists(watermark_image_path):
+            self.logger.error(f"Watermark image not found: {watermark_image_path}. Using the text watermark instead.")
+        elif watermark_image_path:
             try:
                 self._watermark_image = Image.open(watermark_image_path).convert('RGBA')
             except Exception as e:
@@ -36,8 +41,7 @@ class ImageProcessor:
             self.logger.info(f"Memory usage at {stage}: {memory_mb:.1f}MB")
             
             # AWS-specific memory monitoring
-            aws_deployment = os.getenv('AWS_DEPLOYMENT', 'false').lower() == 'true'
-            if aws_deployment and memory_mb > 800:  # 80% of 1GB limit
+            if self.aws_deployment and memory_mb > 800:  # 80% of 1GB limit
                 self.logger.warning(f"High memory usage on AWS: {memory_mb:.1f}MB")
                 # Force garbage collection
                 gc.collect()
@@ -97,17 +101,9 @@ class ImageProcessor:
             self.logger.info(f'Processing image: {input_size_mb:.2f}MB input')
             self._log_memory_usage("start processing")
             
-            # AWS-specific hard limits to prevent crashes
-            aws_deployment = os.getenv('AWS_DEPLOYMENT', 'false').lower() == 'true'
-            max_processing_mb = float(os.getenv('MAX_PROCESSING_SIZE_MB', '50'))
-            
-            if aws_deployment and input_size_mb > max_processing_mb:
-                self.logger.error(f'Image too large for AWS processing: {input_size_mb:.2f}MB > {max_processing_mb}MB')
-                return self._create_error_image(f"Image too large for AWS: {input_size_mb:.1f}MB")
-            
-            # Standard hard limit to prevent crashes
-            if input_size_mb > 80:  # 80MB hard limit
-                self.logger.error(f'Image too large: {input_size_mb:.2f}MB (limit: 80MB)')
+            # Hard limit to prevent crashes
+            if input_size_mb > self.max_processing_size_mb:
+                self.logger.error(f'Image too large: {input_size_mb:.2f}MB (limit: {self.max_processing_size_mb:g}MB)')
                 return self._create_error_image(f"Image too large: {input_size_mb:.1f}MB")
             
             # If input is extremely large (>15MB), pre-process it aggressively
@@ -301,7 +297,7 @@ class ImageProcessor:
             
             # Add error text
             try:
-                font = ImageFont.truetype("arial.ttf", 24)
+                font = ImageFont.truetype(self.font_path, 24)
             except:
                 font = ImageFont.load_default()
             
@@ -420,7 +416,7 @@ class ImageProcessor:
         
         try:
             # Try to use a better font if available
-            font = ImageFont.truetype("arial.ttf", font_size)
+            font = ImageFont.truetype(self.font_path, font_size)
         except:
             # Fall back to default font
             font = ImageFont.load_default()

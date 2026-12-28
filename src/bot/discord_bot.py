@@ -9,15 +9,15 @@ import aiohttp
 import os
 import io
 import logging
-from typing import Optional
 
+from ..utils.config import Config, fill_template
 from ..utils.image_processor import ImageProcessor
 
 
 class WatermarkBot(commands.Bot):
     """Discord bot for processing images with watermarks"""
     
-    def __init__(self, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0, original_image_channel_id: Optional[int] = None):
+    def __init__(self, config: Config):
         # Set up intents
         intents = discord.Intents.default()
         intents.message_content = True
@@ -25,13 +25,16 @@ class WatermarkBot(commands.Bot):
         
         super().__init__(command_prefix='!', intents=intents)
         
-        self.target_channel_id = channel_id
-        self.original_image_channel_id = original_image_channel_id
-        self.watermark_opacity = watermark_opacity
-        self.watermark_spacing = watermark_spacing
-        self.max_watermark_size_ratio = max_watermark_size_ratio
-        self.max_file_size_mb = max_file_size_mb
-        self.image_processor = ImageProcessor(watermark_image_path, watermark_text)
+        self.config = config
+        self.target_channel_id = config.discord_channel_id
+        self.original_image_channel_id = config.original_image_channel_id
+        self.image_processor = ImageProcessor(
+            config.watermark_image_path,
+            config.watermark_text,
+            font_path=config.watermark_font_path,
+            max_processing_size_mb=config.max_processing_size_mb,
+            aws_deployment=config.aws_deployment
+        )
         self.logger = logging.getLogger(__name__)
         
     async def on_ready(self):
@@ -107,15 +110,16 @@ class WatermarkBot(commands.Bot):
                 self.logger.error(f'Error downloading image {attachment.filename}: {str(e)}')
         
         # Now delete the original message immediately after downloading
-        try:
-            await message.delete()
-            self.logger.info(f'Immediately deleted original message with {len(image_attachments)} image(s)')
-        except discord.errors.NotFound:
-            self.logger.warning('Original message was already deleted')
-            return
-        except discord.errors.Forbidden:
-            self.logger.error('No permission to delete the original message')
-            return
+        if self.config.delete_original_message:
+            try:
+                await message.delete()
+                self.logger.info(f'Immediately deleted original message with {len(image_attachments)} image(s)')
+            except discord.errors.NotFound:
+                self.logger.warning('Original message was already deleted')
+                return
+            except discord.errors.Forbidden:
+                self.logger.error('No permission to delete the original message')
+                return
         
         # Process the downloaded images
         if downloaded_images:
@@ -154,8 +158,9 @@ class WatermarkBot(commands.Bot):
                 
                 # Check file size before processing
                 file_size_mb = len(image_bytes) / (1024 * 1024)
-                if file_size_mb > 50:  # 50MB limit to prevent crashes
-                    self.logger.error(f'Image too large: {file_size_mb:.2f}MB (limit: 50MB)')
+                max_size_mb = self.config.max_processing_size_mb  # Prevents crashes
+                if file_size_mb > max_size_mb:
+                    self.logger.error(f'Image too large: {file_size_mb:.2f}MB (limit: {max_size_mb:g}MB)')
                     failed_images.append(f"{filename} (too large: {file_size_mb:.1f}MB)")
                     continue
                 
@@ -163,21 +168,17 @@ class WatermarkBot(commands.Bot):
                 try:
                     self.logger.info(f'Starting watermark processing for: {filename}')
                     
-                    # AWS-specific timeout adjustments
-                    aws_deployment = os.getenv('AWS_DEPLOYMENT', 'false').lower() == 'true'
-                    timeout_seconds = 120 if aws_deployment else 180  # Shorter timeout on AWS
-                    
                     # Process with timeout to prevent hanging/crashes
                     watermarked_image = await asyncio.wait_for(
                         asyncio.to_thread(
                             self.image_processor.add_watermark,
                             image_bytes,
-                            opacity=self.watermark_opacity,
-                            spacing=self.watermark_spacing,
-                            max_watermark_size_ratio=self.max_watermark_size_ratio,
-                            max_file_size_mb=self.max_file_size_mb
+                            opacity=self.config.watermark_opacity,
+                            spacing=self.config.watermark_spacing,
+                            max_watermark_size_ratio=self.config.max_watermark_size_ratio,
+                            max_file_size_mb=self.config.max_file_size_mb
                         ),
-                        timeout=timeout_seconds  # AWS: 2 minutes, Local: 3 minutes
+                        timeout=self.config.processing_timeout_seconds
                     )
                     
                     # Log the compressed file size
@@ -185,8 +186,7 @@ class WatermarkBot(commands.Bot):
                     self.logger.info(f'Successfully processed {filename}: {compressed_size_mb:.2f}MB')
                     
                 except asyncio.TimeoutError:
-                    timeout_min = 2 if aws_deployment else 3
-                    self.logger.error(f'Processing timeout for {filename} (>{timeout_min} minutes) - skipping')
+                    self.logger.error(f'Processing timeout for {filename} (>{self.config.processing_timeout_seconds:g} seconds) - skipping')
                     failed_images.append(f"{filename} (timeout)")
                     continue
                     
@@ -197,7 +197,7 @@ class WatermarkBot(commands.Bot):
                 
                 # Create a new filename for the watermarked image
                 name, ext = os.path.splitext(filename)
-                watermarked_filename = f"{name}_watermarked{ext}"
+                watermarked_filename = f"{name}{self.config.watermarked_filename_suffix}{ext}"
                 
                 # Store the processed image
                 processed_images.append((watermarked_image, watermarked_filename))
@@ -248,19 +248,14 @@ class WatermarkBot(commands.Bot):
         if destination_channel is None:
             return False
 
-        submitter_name = message.author.display_name
-        submitter_username = str(message.author)
-        submitter_id = message.author.id
-
+        original_message = fill_template(
+            self.config.original_image_message,
+            display_name=message.author.display_name,
+            username=message.author,
+            user_id=message.author.id
+        )
         if len(message.content) > 0:
-            original_message = (
-                f"{message.content}\n"
-                f"Original upload submitted by {submitter_name} ({submitter_username}) ({submitter_id})!"
-            )
-        else:
-            original_message = (
-                f"Original upload submitted by {submitter_name} ({submitter_username}) ({submitter_id})!"
-            )
+            original_message = f"{message.content}\n{original_message}"
 
         try:
             # Try webhook first to preserve custom appearance
@@ -268,14 +263,14 @@ class WatermarkBot(commands.Bot):
                 webhook = await self.get_or_create_webhook(destination_channel)
 
                 if webhook:
-                    avatar_url = 'https://example.com/logo.jpg'
+                    avatar_url = self.config.webhook_avatar_url or None
 
                     if len(downloaded_images) <= 10:
                         files = self.create_files_from_downloaded_images(downloaded_images)
                         await webhook.send(
                             content=original_message,
                             files=files,
-                            username="Watermark Bot",
+                            username=self.config.webhook_username,
                             avatar_url=avatar_url,
                             wait=True
                         )
@@ -287,14 +282,14 @@ class WatermarkBot(commands.Bot):
                                 await webhook.send(
                                     content=original_message,
                                     files=files,
-                                    username="Watermark Bot",
+                                    username=self.config.webhook_username,
                                     avatar_url=avatar_url,
                                     wait=True
                                 )
                             else:
                                 await webhook.send(
                                     files=files,
-                                    username="Watermark Bot",
+                                    username=self.config.webhook_username,
                                     avatar_url=avatar_url,
                                     wait=True
                                 )
@@ -329,71 +324,6 @@ class WatermarkBot(commands.Bot):
             self.logger.error(f'Error sending original images: {str(e)}')
             return False
 
-    async def process_multiple_images(self, message, image_attachments):
-        """Process multiple image attachments from a single message"""
-        # Send initial DM to user
-        await self.send_processing_dm(message.author)
-        
-        processed_images = []
-        failed_images = []
-        
-        # Process all images
-        for attachment in image_attachments:
-            try:
-                self.logger.info(f'Processing image: {attachment.filename}')
-                
-                # Download the image
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(attachment.url) as response:
-                        if response.status == 200:
-                            image_bytes = await response.read()
-                        else:
-                            self.logger.error(f'Failed to download image: HTTP {response.status}')
-                            failed_images.append(attachment.filename)
-                            continue
-                
-                # Validate it's a real image
-                if not self.image_processor.is_valid_image(image_bytes):
-                    self.logger.warning(f'Invalid image file: {attachment.filename}')
-                    failed_images.append(attachment.filename)
-                    continue
-                
-                # Add watermark with compression
-                watermarked_image = self.image_processor.add_watermark(
-                    image_bytes, 
-                    opacity=self.watermark_opacity,
-                    spacing=self.watermark_spacing,
-                    max_watermark_size_ratio=self.max_watermark_size_ratio,
-                    max_file_size_mb=self.max_file_size_mb
-                )
-                
-                # Log the compressed file size
-                file_size_mb = watermarked_image.tell() / (1024 * 1024)
-                self.logger.info(f'Compressed image size: {file_size_mb:.2f}MB')
-                
-                # Create a new filename for the watermarked image
-                name, ext = os.path.splitext(attachment.filename)
-                watermarked_filename = f"{name}_watermarked{ext}"
-                
-                # Store the processed image
-                processed_images.append((watermarked_image, watermarked_filename))
-                self.logger.info(f'Successfully processed: {watermarked_filename}')
-                
-            except Exception as e:
-                self.logger.error(f'Error processing image {attachment.filename}: {str(e)}')
-                failed_images.append(attachment.filename)
-        
-        # Send all processed images if any were successfully processed
-        if processed_images:
-            # Send all processed images and get the message with the results
-            posted_message = await self.send_processed_images(message, processed_images, failed_images)
-            
-            # Send completion DM to user with link
-            if posted_message:
-                await self.send_completion_dm(message.author, posted_message)
-        else:
-            self.logger.warning('No images were successfully processed')
-    
     async def send_processed_images(self, message, processed_images, failed_images):
         """Send all processed images back to the channel using webhook to mimic original user"""
         try:
@@ -403,13 +333,9 @@ class WatermarkBot(commands.Bot):
                 watermarked_image.seek(0)  # Reset stream position
                 files.append(discord.File(watermarked_image, filename=filename))
             
-            success_message = ""
-
             # Create simple success message
-            if len(message.content) > 0:
-                success_message = f"{message.content} - Success from {message.author.mention}!"
-            else:
-                success_message = f"Success from {message.author.mention}!"
+            template = self.config.success_message_with_text if len(message.content) > 0 else self.config.success_message
+            success_message = fill_template(template, author=message.author.mention, content=message.content)
             
             # Try to use webhook to send as the original user
             try:
@@ -417,9 +343,7 @@ class WatermarkBot(commands.Bot):
                 webhook = await self.get_or_create_webhook(message.channel)
                 
                 if webhook:
-                    # Get the user's avatar URL using our dedicated method
-                    avatar_url = self.get_user_avatar_url(message.author)
-                    avatar_url = 'https://example.com/logo.jpg'
+                    avatar_url = self.config.webhook_avatar_url or None
                     self.logger.info(f'Using avatar URL: {avatar_url}')
                     
                     # Send using webhook with original user's name and avatar
@@ -427,7 +351,7 @@ class WatermarkBot(commands.Bot):
                         posted_message = await webhook.send(
                             content=success_message,
                             files=files,
-                            username="Watermark Bot",
+                            username=self.config.webhook_username,
                             avatar_url=avatar_url,
                             wait=True
                         )
@@ -442,14 +366,14 @@ class WatermarkBot(commands.Bot):
                                 first_message = await webhook.send(
                                     content=success_message,
                                     files=batch,
-                                    username="Watermark Bot",
+                                    username=self.config.webhook_username,
                                     avatar_url=avatar_url,
                                     wait=True
                                 )
                             else:
                                 await webhook.send(
                                     files=batch,
-                                    username="Watermark Bot",
+                                    username=self.config.webhook_username,
                                     avatar_url=avatar_url,
                                     wait=True
                                 )
@@ -488,8 +412,10 @@ class WatermarkBot(commands.Bot):
     
     async def send_processing_dm(self, user):
         """Send a DM to the user indicating processing has started"""
+        if not self.config.processing_dm:
+            return
         try:
-            await user.send("Processing your success post...")
+            await user.send(self.config.processing_dm)
             self.logger.info(f'Sent processing DM to {user.name}')
         except discord.errors.Forbidden:
             self.logger.warning(f'Cannot send DM to {user.name} - DMs may be disabled')
@@ -498,15 +424,12 @@ class WatermarkBot(commands.Bot):
     
     async def send_completion_dm(self, user, posted_message):
         """Send a DM to the user with a link to the posted message"""
+        if not self.config.completion_dm:
+            return
         try:
-            if posted_message:
-                message_link = f"https://discord.com/channels/{posted_message.guild.id}/{posted_message.channel.id}/{posted_message.id}"
-                completion_message = f"Your success has been posted! {message_link}"
-                await user.send(completion_message)
-                self.logger.info(f'Sent completion DM to {user.name} with link')
-            else:
-                await user.send("Your success has been posted!")
-                self.logger.info(f'Sent completion DM to {user.name} without link')
+            message_link = f"https://discord.com/channels/{posted_message.guild.id}/{posted_message.channel.id}/{posted_message.id}"
+            await user.send(fill_template(self.config.completion_dm, link=message_link))
+            self.logger.info(f'Sent completion DM to {user.name}')
         except discord.errors.Forbidden:
             self.logger.warning(f'Cannot send DM to {user.name} - DMs may be disabled')
         except Exception as e:
@@ -520,12 +443,12 @@ class WatermarkBot(commands.Bot):
             
             # Look for our bot's webhook
             for webhook in webhooks:
-                if webhook.name == "Watermark Bot Webhook":
+                if webhook.name == self.config.webhook_name:
                     return webhook
             
             # Create a new webhook if none exists
             webhook = await channel.create_webhook(
-                name="Watermark Bot Webhook",
+                name=self.config.webhook_name,
                 reason="For sending watermarked images as original users"
             )
             self.logger.info(f'Created new webhook for channel {channel.name}')
@@ -536,30 +459,6 @@ class WatermarkBot(commands.Bot):
             return None
         except Exception as e:
             self.logger.error(f'Error managing webhook for {channel.name}: {str(e)}')
-            return None
-    
-    def get_user_avatar_url(self, user):
-        """Get the best available avatar URL for a user"""
-        try:
-            # Try different avatar sources in order of preference
-            if user.avatar:
-                # User has a custom avatar
-                avatar_url = user.avatar.url
-                self.logger.info(f'Using custom avatar for {user.name}: {avatar_url}')
-                return str(avatar_url)
-            elif hasattr(user, 'guild_avatar') and user.guild_avatar:
-                # User has a guild-specific avatar
-                avatar_url = user.guild_avatar.url
-                self.logger.info(f'Using guild avatar for {user.name}: {avatar_url}')
-                return str(avatar_url)
-            else:
-                # Fall back to default avatar
-                avatar_url = user.default_avatar.url
-                self.logger.info(f'Using default avatar for {user.name}: {avatar_url}')
-                return str(avatar_url)
-        except Exception as e:
-            self.logger.error(f'Error getting avatar URL for {user.name}: {str(e)}')
-            # Ultimate fallback - return None and let Discord handle it
             return None
     
     async def on_error(self, event, *args, **kwargs):
@@ -593,25 +492,3 @@ class WatermarkBot(commands.Bot):
         """Simple ping command"""
         latency = round(self.latency * 1000)
         await ctx.send(f'Pong! Latency: {latency}ms')
-
-
-async def create_bot(token: str, channel_id: int, watermark_image_path: str = None, watermark_text: str = "WATERMARK BOT", watermark_opacity: int = 128, watermark_spacing: int = 50, max_watermark_size_ratio: float = 0.15, max_file_size_mb: float = 8.0, original_image_channel_id: Optional[int] = None) -> WatermarkBot:
-    """
-    Create and return a configured bot instance
-    
-    Args:
-        token: Discord bot token
-        channel_id: Target channel ID to monitor
-        watermark_image_path: Path to watermark image file
-        watermark_text: Text to use for watermarking (fallback)
-        watermark_opacity: Opacity of the watermark (0-255)
-        watermark_spacing: Spacing between repeated watermarks
-        max_watermark_size_ratio: Maximum watermark size as ratio of image size
-        max_file_size_mb: Maximum file size in MB for Discord webhooks
-        original_image_channel_id: Optional channel ID for sending original images before watermarking
-        
-    Returns:
-        WatermarkBot instance
-    """
-    bot = WatermarkBot(channel_id, watermark_image_path, watermark_text, watermark_opacity, watermark_spacing, max_watermark_size_ratio, max_file_size_mb, original_image_channel_id)
-    return bot

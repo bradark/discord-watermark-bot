@@ -50,6 +50,7 @@ logs/
 
 # Environment files (will be mounted separately)
 .env
+.env.*
 config/.env
 
 # Docker

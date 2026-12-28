@@ -6,30 +6,11 @@ services:
     build: .
     container_name: watermark-bot
     restart: unless-stopped
-    environment:
-      # Discord Bot Configuration
-      - DISCORD_TOKEN=${DISCORD_TOKEN}
-      - DISCORD_CHANNEL_ID=${DISCORD_CHANNEL_ID}
-      
-      # Watermark Configuration
-      - WATERMARK_IMAGE_PATH=assets/watermark.png
-      - WATERMARK_TEXT=${WATERMARK_TEXT:-WATERMARK BOT}
-      - WATERMARK_OPACITY=${WATERMARK_OPACITY:-128}
-      - WATERMARK_SPACING=${WATERMARK_SPACING:-0}
-      - WATERMARK_MAX_SIZE_RATIO=${WATERMARK_MAX_SIZE_RATIO:-0.4}
-      
-      # File Size Configuration
-      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-3.0}
-      - MAX_PROCESSING_SIZE_MB=${MAX_PROCESSING_SIZE_MB:-50}
-      - AWS_DEPLOYMENT=${AWS_DEPLOYMENT:-false}
-      
-      # Logging
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    # All settings come from .env (see .env.example)
+    env_file: .env
     volumes:
       # Mount assets directory for watermark image
       - ./assets:/app/assets:ro
-      # Optional: Mount config directory for .env file
-      - ./config:/app/config:ro
     networks:
       - bot-network
     # Resource limits - AWS optimized

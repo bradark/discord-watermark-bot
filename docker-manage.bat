@@ -32,7 +32,7 @@ goto help
 :check_env
 if not exist ".env" (
     echo [WARNING] .env file not found. Creating from template...
-    copy .env.docker .env >nul
+    copy .env.example .env >nul
     echo [WARNING] Please edit .env file with your Discord bot token and channel ID
     exit /b 1
 )

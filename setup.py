@@ -13,7 +13,7 @@ def setup_bot():
     print("=" * 40)
     
     # Check if .env already exists
-    env_path = 'config/.env'
+    env_path = '.env'
     if os.path.exists(env_path):
         response = input("Configuration file already exists. Overwrite? (y/N): ")
         if response.lower() != 'y':
@@ -21,10 +21,10 @@ def setup_bot():
             return
     
     # Copy example file
-    shutil.copy('config/.env.example', env_path)
+    shutil.copy('.env.example', env_path)
     print(f"✅ Created {env_path}")
     
-    print("\n📝 Please edit config/.env with your bot settings:")
+    print("\n📝 Please edit .env with your bot settings:")
     print("   1. DISCORD_TOKEN - Your Discord bot token")
     print("   2. DISCORD_CHANNEL_ID - The channel ID to monitor")
     print("   3. WATERMARK_TEXT - Text to add to images (optional)")
