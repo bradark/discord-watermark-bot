@@ -1,6 +1,6 @@
 # Image Watermarking Guide
 
-This guide explains how to use the image watermarking feature in discord-watermark-bot.
+This guide explains how to use the image watermarking feature in Watermark Bot.
 
 ## Overview
 
@@ -35,7 +35,7 @@ Edit your `.env` file:
 WATERMARK_IMAGE_PATH=assets/watermark.png  # Path to your watermark image
 WATERMARK_OPACITY=128                      # Opacity (0-255, 128 is semi-transparent)
 WATERMARK_SPACING=50                       # Spacing between repeated watermarks
-WATERMARK_TEXT=WATERMARK BOT              # Fallback text if image fails to load
+WATERMARK_TEXT=WATERMARK                   # Fallback text if image fails to load
 ```
 
 ## Configuration Options
@@ -44,6 +44,10 @@ WATERMARK_TEXT=WATERMARK BOT              # Fallback text if image fails to load
 - **Default**: none (the text watermark is used), `.env.example` sets `assets/watermark.png`
 - **Description**: Path to your watermark image file, absolute or relative to the project folder
 - **Supported formats**: PNG, JPEG, GIF, BMP, WebP (PNG with transparency recommended)
+
+### WATERMARK_IMAGE_BASE64
+- **Default**: none
+- **Description**: The image itself as base64 text, used instead of `WATERMARK_IMAGE_PATH`. Use it on hosts where you can't add a file. Create it with `base64 -w0 logo.png` (Linux) or `base64 -i logo.png` (macOS).
 
 ### WATERMARK_OPACITY
 - **Range**: 0-255
@@ -73,7 +77,7 @@ WATERMARK_TEXT=WATERMARK BOT              # Fallback text if image fails to load
   - **Recommended**: 0.05-0.10 for truly comprehensive coverage
 
 ### WATERMARK_TEXT
-- **Default**: "WATERMARK BOT"
+- **Default**: "WATERMARK"
 - **Description**: Fallback text used if image watermark fails to load
 
 ## Optimal Settings for Complete Coverage
@@ -112,8 +116,8 @@ WATERMARK_OPACITY=120              # Semi-transparent but visible
 ### Simple Text Logo
 ```
 ┌─────────────────┐
-│  WATERMARK      │  ← White text on transparent background
-│     BOT         │
+│  YOUR NAME      │  ← White text on transparent background
+│     HERE        │
 └─────────────────┘
 ```
 
@@ -121,8 +125,8 @@ WATERMARK_OPACITY=120              # Semi-transparent but visible
 ```
 ┌─────────────────┐
 │ ████████████    │  ← Semi-transparent dark background
-│ █ WATERMARK  █  │  ← White text/logo
-│ █    BOT     █  │
+│ █ YOUR NAME █   │  ← White text/logo
+│ █   HERE    █   │
 │ ████████████    │
 └─────────────────┘
 ```

@@ -1,5 +1,5 @@
 """
-Configuration management for Watermark Bot
+Bot configuration
 
 Every setting comes from an environment variable. They are described in .env.example.
 """
@@ -42,7 +42,8 @@ class Config:
 
         # Watermark
         self.watermark_image_path = self._path('WATERMARK_IMAGE_PATH')
-        self.watermark_text = os.getenv('WATERMARK_TEXT', 'WATERMARK BOT')
+        self.watermark_image_base64 = os.getenv('WATERMARK_IMAGE_BASE64')
+        self.watermark_text = os.getenv('WATERMARK_TEXT', 'WATERMARK')
         self.watermark_font_path = os.getenv('WATERMARK_FONT_PATH') or 'arial.ttf'
         self.watermark_opacity = self._number('WATERMARK_OPACITY', 128, int)
         self.watermark_spacing = self._number('WATERMARK_SPACING', 50, int)
@@ -50,11 +51,9 @@ class Config:
         self.watermarked_filename_suffix = os.getenv('WATERMARKED_FILENAME_SUFFIX', '_watermarked')
 
         # Posts
-        self.webhook_username = os.getenv('WEBHOOK_USERNAME') or 'Watermark Bot'
-        self.webhook_avatar_url = os.getenv(
-            'WEBHOOK_AVATAR_URL', 'https://example.com/logo.jpg'
-        )
-        self.webhook_name = os.getenv('WEBHOOK_NAME') or 'Watermark Bot Webhook'
+        self.webhook_username = os.getenv('WEBHOOK_USERNAME')
+        self.webhook_avatar_url = os.getenv('WEBHOOK_AVATAR_URL')
+        self.webhook_name = os.getenv('WEBHOOK_NAME') or 'Watermark Bot'
 
         # Messages
         self.success_message = self._text('SUCCESS_MESSAGE', 'Success from {author}!')
@@ -69,12 +68,9 @@ class Config:
         self.completion_dm = self._text('COMPLETION_DM', 'Your success has been posted! {link}')
 
         # Limits
-        self.aws_deployment = self._bool('AWS_DEPLOYMENT', False)
         self.max_file_size_mb = self._number('MAX_FILE_SIZE_MB', 3.0, float)
         self.max_processing_size_mb = self._number('MAX_PROCESSING_SIZE_MB', 50.0, float)
-        self.processing_timeout_seconds = self._number(
-            'PROCESSING_TIMEOUT_SECONDS', 120 if self.aws_deployment else 180, float
-        )
+        self.processing_timeout_seconds = self._number('PROCESSING_TIMEOUT_SECONDS', 180, float)
 
     def _number(self, key: str, default, convert: Callable):
         """Get a numeric setting, recording an error if it isn't a number"""

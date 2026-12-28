@@ -2,36 +2,35 @@
 Image processing utilities for watermarking
 """
 
+import base64
 import io
 import os
 import gc
 import psutil
 import logging
 from PIL import Image, ImageDraw, ImageFont
-from typing import Tuple, Optional, Union
+from typing import Optional
 
 
 class ImageProcessor:
     """Handles image processing operations including watermarking"""
     
-    def __init__(self, watermark_image_path: Optional[str] = None, watermark_text: str = "WATERMARK BOT", font_path: str = "arial.ttf", max_processing_size_mb: float = 50, aws_deployment: bool = False):
+    def __init__(self, watermark_image_path: Optional[str] = None, watermark_text: str = "WATERMARK", font_path: str = "arial.ttf", watermark_image_base64: Optional[str] = None):
         self.watermark_text = watermark_text
         self.font_path = font_path
-        self.max_processing_size_mb = max_processing_size_mb
-        self.aws_deployment = aws_deployment
-        self.watermark_image_path = watermark_image_path
-        self._watermark_image = None
         self.logger = logging.getLogger(__name__)
-        
-        # Load watermark image if path is provided
-        if watermark_image_path and not os.path.exists(watermark_image_path):
-            self.logger.error(f"Watermark image not found: {watermark_image_path}. Using the text watermark instead.")
-        elif watermark_image_path:
-            try:
-                self._watermark_image = Image.open(watermark_image_path).convert('RGBA')
-            except Exception as e:
-                self.logger.error(f"Warning: Could not load watermark image {watermark_image_path}: {e}")
-                self._watermark_image = None
+        self._watermark_image = self._load_watermark(watermark_image_path, watermark_image_base64)
+    
+    def _load_watermark(self, path: Optional[str], base64_data: Optional[str]) -> Optional[Image.Image]:
+        """Load the watermark image. Returns None, so the text watermark is used, if there isn't one."""
+        if not path and not base64_data:
+            return None
+        try:
+            source = io.BytesIO(base64.b64decode(base64_data)) if base64_data else path
+            return Image.open(source).convert('RGBA')
+        except Exception as e:
+            self.logger.error(f"Could not load the watermark image: {e}. Using the text watermark instead.")
+            return None
     
     def _log_memory_usage(self, stage: str):
         """Log current memory usage for debugging large images"""
@@ -39,13 +38,6 @@ class ImageProcessor:
             process = psutil.Process(os.getpid())
             memory_mb = process.memory_info().rss / 1024 / 1024
             self.logger.info(f"Memory usage at {stage}: {memory_mb:.1f}MB")
-            
-            # AWS-specific memory monitoring
-            if self.aws_deployment and memory_mb > 800:  # 80% of 1GB limit
-                self.logger.warning(f"High memory usage on AWS: {memory_mb:.1f}MB")
-                # Force garbage collection
-                gc.collect()
-                
         except Exception:
             # Don't crash if psutil fails
             pass
@@ -100,11 +92,6 @@ class ImageProcessor:
             input_size_mb = len(image_bytes) / (1024 * 1024)
             self.logger.info(f'Processing image: {input_size_mb:.2f}MB input')
             self._log_memory_usage("start processing")
-            
-            # Hard limit to prevent crashes
-            if input_size_mb > self.max_processing_size_mb:
-                self.logger.error(f'Image too large: {input_size_mb:.2f}MB (limit: {self.max_processing_size_mb:g}MB)')
-                return self._create_error_image(f"Image too large: {input_size_mb:.1f}MB")
             
             # If input is extremely large (>15MB), pre-process it aggressively
             if input_size_mb > 15:
@@ -373,7 +360,6 @@ class ImageProcessor:
         row = 0
         y = start_y
         while y < end_y:
-            col = 0
             x = start_x
             
             # Add offset for alternating rows (brick pattern for better coverage)
@@ -387,7 +373,6 @@ class ImageProcessor:
                 overlay.paste(watermark, (actual_x, y), watermark)
                 
                 x += step_x
-                col += 1
             
             y += step_y
             row += 1
@@ -458,125 +443,43 @@ class ImageProcessor:
             BytesIO object containing compressed image
         """
         try:
-            max_file_size_bytes = int(max_file_size_mb * 1024 * 1024)
-            
-            # Log initial image info
-            self.logger.info(f'Starting compression for {image.size[0]}x{image.size[1]} image, target: {max_file_size_mb}MB')
-            
-            # Start with aggressive resizing for very large images
+            max_bytes = int(max_file_size_mb * 1024 * 1024)
             original_size = image.size
-            current_image = image.copy()
+            self.logger.info(f'Starting compression for {original_size[0]}x{original_size[1]} image, target: {max_file_size_mb}MB')
             
             # If image is extremely large, resize it down immediately
             max_pixels = 4000000  # 4 megapixels
-            current_pixels = current_image.size[0] * current_image.size[1]
-            
-            if current_pixels > max_pixels:
-                ratio = (max_pixels / current_pixels) ** 0.5
+            pixels = original_size[0] * original_size[1]
+            current_image = image
+            if pixels > max_pixels:
+                ratio = (max_pixels / pixels) ** 0.5
                 new_size = (int(original_size[0] * ratio), int(original_size[1] * ratio))
                 current_image = image.resize(new_size, Image.Resampling.LANCZOS)
-                self.logger.info(f'Pre-resized image from {original_size} to {new_size} ({current_pixels:,} -> {new_size[0]*new_size[1]:,} pixels)')
+                self.logger.info(f'Pre-resized image from {original_size} to {new_size}')
             
-            # Try JPEG with aggressive compression first (most efficient)
-            qualities = [75, 60, 45, 30, 20, 15, 10, 5]
-            
-            for quality in qualities:
-                try:
-                    output = io.BytesIO()
-                    
-                    # Convert to RGB for JPEG if needed
-                    jpeg_image = current_image
-                    if current_image.mode in ('RGBA', 'LA', 'P'):
-                        rgb_image = Image.new('RGB', current_image.size, (255, 255, 255))
-                        if current_image.mode == 'P':
-                            current_image = current_image.convert('RGBA')
-                        if current_image.mode in ('RGBA', 'LA'):
-                            rgb_image.paste(current_image, mask=current_image.split()[-1] if current_image.mode == 'RGBA' else None)
-                        jpeg_image = rgb_image
-                    
-                    jpeg_image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
-                    
-                    file_size_mb = output.tell() / (1024 * 1024)
-                    self.logger.info(f'JPEG quality {quality}: {file_size_mb:.2f}MB')
-                    
-                    if output.tell() <= max_file_size_bytes:
-                        output.seek(0)
-                        return output
-                        
-                except Exception as e:
-                    self.logger.warning(f'Failed at quality {quality}: {str(e)}')
-                    continue
+            # Lower the quality until it fits
+            for quality in [75, 60, 45, 30, 20, 15, 10, 5]:
+                output = self._save_jpeg(current_image, quality, max_bytes)
+                if output:
+                    return output
             
             # If still too large, progressively resize further
-            resize_steps = [0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2]
-            
-            for resize_factor in resize_steps:
-                try:
-                    new_size = (int(original_size[0] * resize_factor), int(original_size[1] * resize_factor))
-                    if min(new_size) < 50:  # Don't go too small
-                        break
-                        
-                    resized_image = image.resize(new_size, Image.Resampling.LANCZOS)
-                    
-                    # Convert to RGB for JPEG
-                    if resized_image.mode in ('RGBA', 'LA', 'P'):
-                        rgb_image = Image.new('RGB', resized_image.size, (255, 255, 255))
-                        if resized_image.mode == 'P':
-                            resized_image = resized_image.convert('RGBA')
-                        if resized_image.mode in ('RGBA', 'LA'):
-                            rgb_image.paste(resized_image, mask=resized_image.split()[-1] if resized_image.mode == 'RGBA' else None)
-                        resized_image = rgb_image
-                    
-                    # Try multiple quality levels for this size
-                    for quality in [50, 30, 20, 10, 5]:
-                        try:
-                            output = io.BytesIO()
-                            resized_image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
-                            
-                            file_size_mb = output.tell() / (1024 * 1024)
-                            self.logger.info(f'Resize {resize_factor:.1f}, Quality {quality}: {file_size_mb:.2f}MB')
-                            
-                            if output.tell() <= max_file_size_bytes:
-                                output.seek(0)
-                                return output
-                                
-                        except Exception as e:
-                            self.logger.warning(f'Failed at resize {resize_factor}, quality {quality}: {str(e)}')
-                            continue
-                            
-                except Exception as e:
-                    self.logger.warning(f'Failed at resize factor {resize_factor}: {str(e)}')
-                    continue
+            for resize_factor in [0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2]:
+                new_size = (int(original_size[0] * resize_factor), int(original_size[1] * resize_factor))
+                if min(new_size) < 50:  # Don't go too small
+                    break
+                resized_image = image.resize(new_size, Image.Resampling.LANCZOS)
+                for quality in [50, 30, 20, 10, 5]:
+                    output = self._save_jpeg(resized_image, quality, max_bytes)
+                    if output:
+                        return output
             
             # Ultimate fallback - very small image with lowest quality
             self.logger.warning('Using ultimate fallback compression')
-            fallback_sizes = [(400, 300), (200, 150), (100, 75)]
-            
-            for fallback_size in fallback_sizes:
-                try:
-                    final_image = image.resize(fallback_size, Image.Resampling.LANCZOS)
-                    
-                    if final_image.mode in ('RGBA', 'LA', 'P'):
-                        rgb_image = Image.new('RGB', final_image.size, (255, 255, 255))
-                        if final_image.mode == 'P':
-                            final_image = final_image.convert('RGBA')
-                        if final_image.mode in ('RGBA', 'LA'):
-                            rgb_image.paste(final_image, mask=final_image.split()[-1] if final_image.mode == 'RGBA' else None)
-                        final_image = rgb_image
-                    
-                    output = io.BytesIO()
-                    final_image.save(output, format='JPEG', quality=5, optimize=True)
-                    
-                    file_size_mb = output.tell() / (1024 * 1024)
-                    self.logger.warning(f'Fallback compression: {file_size_mb:.2f}MB at {fallback_size}')
-                    
-                    if output.tell() <= max_file_size_bytes:
-                        output.seek(0)
-                        return output
-                        
-                except Exception as e:
-                    self.logger.error(f'Fallback failed at {fallback_size}: {str(e)}')
-                    continue
+            for fallback_size in [(400, 300), (200, 150), (100, 75)]:
+                output = self._save_jpeg(image.resize(fallback_size, Image.Resampling.LANCZOS), 5, max_bytes)
+                if output:
+                    return output
             
             # If everything fails, create minimal image
             self.logger.error('All compression attempts failed, creating minimal image')
@@ -585,6 +488,21 @@ class ImageProcessor:
         except Exception as e:
             self.logger.error(f'Compression error: {str(e)}')
             return self._create_error_image(f"Compression failed: {str(e)}")
+    
+    def _save_jpeg(self, image: Image.Image, quality: int, max_bytes: int) -> Optional[io.BytesIO]:
+        """Save an RGB image as JPEG. Returns None if that fails or the result is over max_bytes."""
+        try:
+            output = io.BytesIO()
+            image.save(output, format='JPEG', quality=quality, optimize=True, progressive=True)
+        except Exception as e:
+            self.logger.warning(f'Failed at quality {quality}: {str(e)}')
+            return None
+        
+        self.logger.info(f'{image.size[0]}x{image.size[1]}, quality {quality}: {output.tell() / (1024 * 1024):.2f}MB')
+        if output.tell() > max_bytes:
+            return None
+        output.seek(0)
+        return output
     
     def is_valid_image(self, image_bytes: bytes) -> bool:
         """
