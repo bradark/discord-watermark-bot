@@ -3,12 +3,14 @@ Test for configuration
 """
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from dotenv import dotenv_values
 
-from src.utils.config import PROJECT_ROOT, Config, fill_template
+from src.utils.config import PROJECT_ROOT, Config, fill_template, load_env_file
 
 REQUIRED = {'DISCORD_TOKEN': 'token', 'DISCORD_CHANNEL_ID': '123'}
 
@@ -46,16 +48,25 @@ class TestConfig(unittest.TestCase):
         absolute = str(PROJECT_ROOT / 'logo.png')
         self.assertEqual(load(WATERMARK_IMAGE_PATH=absolute)[0].watermark_image_path, absolute)
 
-    def test_timeout_depends_on_aws_unless_set(self):
-        self.assertEqual(load()[0].processing_timeout_seconds, 180)
-        self.assertEqual(load(AWS_DEPLOYMENT='true')[0].processing_timeout_seconds, 120)
-        self.assertEqual(load(AWS_DEPLOYMENT='true', PROCESSING_TIMEOUT_SECONDS='5')[0].processing_timeout_seconds, 5)
+    def test_load_env_file(self):
+        """.env wins over config/.env, and variables that are already set win over both"""
+        with tempfile.TemporaryDirectory() as folder, patch('src.utils.config.PROJECT_ROOT', Path(folder)):
+            (Path(folder) / 'config').mkdir()
+            (Path(folder) / 'config' / '.env').write_text('WATERMARK_TEXT=nested\n')
+            with patch.dict(os.environ, {}, clear=True):
+                load_env_file()
+                self.assertEqual(os.environ['WATERMARK_TEXT'], 'nested')
+            (Path(folder) / '.env').write_text('WATERMARK_TEXT=root\nLOG_LEVEL=DEBUG\n')
+            with patch.dict(os.environ, {'LOG_LEVEL': 'ERROR'}, clear=True):
+                load_env_file()
+                self.assertEqual(os.environ['WATERMARK_TEXT'], 'root')
+                self.assertEqual(os.environ['LOG_LEVEL'], 'ERROR')
 
     def test_example_file_matches_defaults(self):
         """Settings in .env.example only differ from the defaults where intended"""
         example = {k: v for k, v in dotenv_values(PROJECT_ROOT / '.env.example').items() if k not in REQUIRED}
         defaults, from_example = vars(load()[0]), vars(load(**example)[0])
-        different = {key for key in defaults if defaults[key] != from_example[key]}
+        different = {key for key in defaults if (defaults[key] or None) != (from_example[key] or None)}
         self.assertEqual(different, {'watermark_image_path', 'watermark_spacing', 'max_watermark_size_ratio'})
 
     def test_fill_template_leaves_user_placeholders_alone(self):

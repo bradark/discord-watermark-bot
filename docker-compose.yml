@@ -1,19 +1,13 @@
-# Docker Compose file for Watermark Bot
-version: '3.8'
-
 services:
-  watermark-bot:
+  watermarkbot:
     build: .
-    container_name: watermark-bot
+    container_name: watermarkbot
     restart: unless-stopped
     # All settings come from .env (see .env.example)
     env_file: .env
     volumes:
       # Mount assets directory for watermark image
       - ./assets:/app/assets:ro
-    networks:
-      - bot-network
-    # Resource limits - AWS optimized
     deploy:
       resources:
         limits:
@@ -22,7 +16,3 @@ services:
         reservations:
           cpus: '0.2'
           memory: 256M
-
-networks:
-  bot-network:
-    driver: bridge
