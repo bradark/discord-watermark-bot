@@ -45,7 +45,3 @@ See the [watermark guide](docs/watermark-guide.md) for help with making and tuni
 pip install -r requirements-dev.txt
 pytest --cov=src --cov=main
 ```
-
-## License
-
-This project is licensed under the MIT License.
